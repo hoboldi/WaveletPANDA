@@ -4,8 +4,14 @@ data/tiles/
 data/features/
 data/*.csv
 
+# Docs
+docs/
+
 # Experiment outputs (checkpoints, metrics, heatmaps)
 experiments/
+
+# SLURM job logs (jobs/run.sh)
+logs/
 
 # Editor and assistant settings (.vscode/sftp.json holds credentials)
 .vscode
@@ -23,3 +29,4 @@ dist/
 
 # macOS
 .DS_Store
+docs/xAI_LiteratureReview.pdf

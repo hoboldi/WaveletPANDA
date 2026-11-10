@@ -19,6 +19,8 @@ LEVEL0_MPP = 0.486          # µm per pixel at PANDA level 0
 LABELS = {"benign": 0, "3": 1, "4": 2, "5": 3}  # tile classes: benign, Gleason 3/4/5
 MIN_TISSUE = 0.5            # keep cells that are at least half tissue
 MIN_PATTERN = 0.05          # a pattern counts if it covers >= 5% of the annotated tissue
+SLIDE_CACHE = 64 << 20      # bytes of decoded slide tiles kept per process, shared by all its slides
+                            # (OpenSlide's default, 32 MiB per slide, ran 8 workers past 64 GB)
 COLOR_JITTER = 0.0          # off, as in Kabir et al. (2025); e.g. 0.05 scales/shifts stain amounts by up to 5% (sweep)
 
 # Ruifrok & Johnston (2001) stain vectors in optical density (rows: haematoxylin, eosin, DAB),
@@ -118,7 +120,7 @@ def grid_rows(image_path, mask_path, sizes=(512, 1024)) -> dict[int, list[dict]]
 
 
 class _Grid(Dataset):
-    """Shared reading code: one grid CSV, slides opened lazily (one handle per worker)."""
+    """Shared reading code: one grid CSV, slides opened lazily (one handle per worker, one tile cache per worker)."""
 
     def __init__(self, grid, mpp=0.97, folds=None, root="data/processed", splits="data/splits.csv", augment=False):
         self.root = PROJECT_ROOT / root
@@ -129,13 +131,15 @@ class _Grid(Dataset):
         if folds is not None:
             cells = cells[cells.image_id.map(self.splits.fold).isin(folds)]
         self.cells = cells.reset_index(drop=True)
-        self._slides = {}
+        self._slides, self._cache = {}, None
 
     def _open(self, image_id, mask=False):
         key = (image_id, mask)
         if key not in self._slides:
             name = f"masks/{image_id}_mask.tiff" if mask else f"images/{image_id}.tiff"
+            self._cache = self._cache or openslide.OpenSlideCache(SLIDE_CACHE)  # made here: workers can't receive one
             self._slides[key] = openslide.OpenSlide(self.root / name)
+            self._slides[key].set_cache(self._cache)
         return self._slides[key]
 
     def read(self, cell) -> torch.Tensor:
