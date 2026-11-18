@@ -2,11 +2,9 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-IMAGENET_MEAN, IMAGENET_STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
-
 
 class Normalize(nn.Module):
-    """RGB in [0, 1] -> the backbone's own input space. A layer of its own, so LRP rules can target it."""
+    """RGB in [0, 1] -> the backbone's own input space."""
 
     def __init__(self, mean, std):
         super().__init__()

@@ -1,17 +1,20 @@
 # Learnlet fine-tuned on PANDA tiles as a denoiser (scripts/train_dictionary.py), starting from the
-# ImageNet weights of Bonjean et al. (2026). Shared by all models and both grids (same 0.97 µm/px).
+# ImageNet weights of Bonjean et al. (2026; 4 detail levels, levels 5-6 start as copies of level 4).
+# Trained at 7 scales on the 512 px tiles; the 256 and 128 px grids use its first 6 / 5 scales
+# (n_scales by tile size), so it is shared by all models and grids (same 0.97 µm/px).
 name: dict_learnlet_panda
 data:
   name: tiles
-  grid: data/tiles/grid512.csv
+  grid: data/tiles/grid1024.csv  # 512 px: the dilation-32 level's kernel is 253 px
   mpp: 0.97
   folds: [2, 3, 4]                # the classifiers' training folds
 dictionary:
-  name: learnlet                  # 5 scales, 64 filters of 5 x 5, hard thresholds
+  name: learnlet                  # 64 filters of 5 x 5, hard thresholds
+  n_scales: 7                     # detail dilations 1-32
 train:
   epochs: 10
-  samples_per_epoch: 20000        # tiles, i.e. 60000 grey channels
-  batch_size: 16
+  samples_per_epoch: 5000         # tiles, i.e. 15000 grey channels; as many pixels as 20000 tiles of 256 px (~2 h/epoch on the Mac)
+  batch_size: 2                   # 22 GiB on MPS; 4 is out of memory
   lr: 1.0e-4                      # LCS
   sigma_max: 0.5                  # noise sigma ~ U(0, 0.5), LCS
   num_workers: 8

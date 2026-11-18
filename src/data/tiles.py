@@ -1,6 +1,6 @@
 """Tiles of the shared grids, read on the fly from the slides.
 
-`scripts/tiling.py` lays square grids over every slide (one CSV per grid, see
+`scripts/data.py tile` lays square grids over every slide (one CSV per grid, see
 `grid_rows`). The datasets read the cells at any resolution `mpp`, so the grid
 (field of view) and the resolution are both config choices. See
 docs/preprocessing_plan.md for why things are done this way.
@@ -119,8 +119,11 @@ def grid_rows(image_path, mask_path, sizes=(512, 1024)) -> dict[int, list[dict]]
     return rows
 
 
-class _Grid(Dataset):
-    """Shared reading code: one grid CSV, slides opened lazily (one handle per worker, one tile cache per worker)."""
+class Tiles(Dataset):
+    """Labelled tiles of one grid CSV: (image [3, H, W], class 0-3 = benign/G3/G4/G5, mask [H, W]).
+
+    Slides are opened lazily (one handle per worker, one tile cache per worker).
+    """
 
     def __init__(self, grid, mpp=0.97, folds=None, root="data/processed", splits="data/splits.csv", augment=False):
         self.root = PROJECT_ROOT / root
@@ -130,7 +133,7 @@ class _Grid(Dataset):
         self.splits = pd.read_csv(PROJECT_ROOT / splits, dtype={"image_id": str}).set_index("image_id")
         if folds is not None:
             cells = cells[cells.image_id.map(self.splits.fold).isin(folds)]
-        self.cells = cells.reset_index(drop=True)
+        self.cells = cells[cells.label.notna()].reset_index(drop=True)
         self._slides, self._cache = {}, None
 
     def _open(self, image_id, mask=False):
@@ -158,14 +161,6 @@ class _Grid(Dataset):
         votes = np.stack([(labels == k).reshape(n, f, n, f).sum(axis=(1, 3)) for k in range(6)])
         return torch.from_numpy(votes.argmax(0))
 
-
-class Tiles(_Grid):
-    """Labelled tiles: (image [3, H, W], class 0-3 = benign/G3/G4/G5, mask [H, W])."""
-
-    def __init__(self, grid, mpp=0.97, folds=None, **kwargs):
-        super().__init__(grid, mpp, folds, **kwargs)
-        self.cells = self.cells[self.cells.label.notna()].reset_index(drop=True)
-
     def __len__(self):
         return len(self.cells)
 
@@ -177,31 +172,8 @@ class Tiles(_Grid):
         return image, LABELS[cell.label], mask
 
 
-def balanced_sampler(tiles: Tiles, num_samples: int) -> WeightedRandomSampler:
+def balanced_sampler(tiles: Tiles, num_samples: int, generator=None) -> WeightedRandomSampler:
     """Draws `num_samples` tiles with equal probability per class (benign tiles outnumber the rest)."""
     labels = torch.tensor(tiles.cells.label.map(LABELS).values)
-    return WeightedRandomSampler(1.0 / torch.bincount(labels).float()[labels], num_samples)
+    return WeightedRandomSampler(1.0 / torch.bincount(labels).float()[labels], num_samples, generator=generator)
 
-
-class SlideBags(_Grid):
-    """All tissue tiles of a slide: (tiles [N, 3, H, W], ISUP grade 0-5).
-
-    `max_tiles` draws a random subset per call (for training).
-    """
-
-    def __init__(self, grid, mpp=0.97, folds=None, max_tiles=None, **kwargs):
-        super().__init__(grid, mpp, folds, **kwargs)
-        self.max_tiles = max_tiles
-        self.slides = list(self.cells.groupby("image_id").indices.items())
-
-    def __len__(self):
-        return len(self.slides)
-
-    def __getitem__(self, i):
-        image_id, rows = self.slides[i]
-        if self.max_tiles is not None and len(rows) > self.max_tiles:
-            rows = rows[torch.randperm(len(rows))[:self.max_tiles].numpy()]
-        tiles = [self.read(self.cells.iloc[r]) for r in rows]
-        if self.augment:
-            tiles = [augment(tile) for tile in tiles]
-        return torch.stack(tiles), int(self.splits.isup_grade[image_id])

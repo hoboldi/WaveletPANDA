@@ -6,11 +6,10 @@ config with `data: {name: <key>, ...}`.
 """
 from torch.utils.data import Dataset
 
-from .tiles import SlideBags, Tiles
+from .tiles import Tiles
 
 DATASETS = {
     "tiles": Tiles,           # one tile -> benign/G3/G4/G5 (+ its mask)
-    "bags": SlideBags,        # all tiles of a slide -> ISUP grade
 }
 
 

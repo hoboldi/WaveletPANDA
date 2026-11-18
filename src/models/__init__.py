@@ -2,22 +2,22 @@
 (features [B, D] with num_classes=0). See base.Classifier for what explainers can rely on.
 
 Inputs are RGB in [0, 1]; a model applies its own normalisation (mean/std) inside.
-All take `num_classes`, `pretrained` and `freeze` (train only the linear head).
+Both take `num_classes`, `pretrained` and `freeze` (default true: train only the linear head).
 To add one: subclass Classifier in a new file here, add it to MODELS and pick it in a
 config with `model: {name: <key>, ...}`.
-Ante-hoc models (interpretable by design) also implement
-`explain(x, target) -> [B, H, W]`; use them with `explainer: {name: intrinsic}`.
 """
-from torch import nn
+from pathlib import Path
+
+import torch
+import yaml
 
 from .base import Classifier
 from .resnet import ResNet50
-from .vit import uni2h, vit_b16
+from .vit import ViT
 
 MODELS = {
-    "resnet50": ResNet50,  # CNN, ImageNet
-    "vit_b16": vit_b16,    # transformer, ImageNet
-    "uni2h": uni2h,        # pathology foundation model (ViT-H/14), frozen by default
+    "resnet50": ResNet50,  # CNN: ResNet-50, Lunit MoCo v2 (pathology)
+    "vit_s16": ViT,        # ViT: ViT-S/16, Lunit DINO (pathology)
 }
 
 
@@ -25,3 +25,13 @@ def build_model(name: str, **kwargs) -> Classifier:
     if name not in MODELS:
         raise ValueError(f"Unknown model {name!r}, choose from {list(MODELS)}")
     return MODELS[name](**kwargs)
+
+
+def load_model(run, device) -> Classifier:
+    """The trained model of experiments/<run> (config.yaml + model.pt), in eval mode on `device`.
+    Built without downloading weights; model.pt holds all of them."""
+    run = Path(run)
+    cfg = yaml.safe_load((run / "config.yaml").read_text())
+    model = build_model(**{**cfg["model"], "pretrained": False})
+    model.load_state_dict(torch.load(run / "model.pt", map_location="cpu"))
+    return model.eval().to(device)

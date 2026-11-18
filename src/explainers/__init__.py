@@ -8,17 +8,20 @@ from torch import nn
 
 from .base import Explainer
 from .gradcam import GradCAM
-from .intrinsic import Intrinsic
+from .gradients import IntegratedGradients, SmoothGrad
 from .lime import LIME
 from .rde import RDE
 from .shap import KernelSHAP
+from .wam import WAM
 
 EXPLAINERS = {
-    "gradcam": GradCAM,      # post-hoc: model.cam_layer activations x gradients
-    "intrinsic": Intrinsic,  # ante-hoc: delegates to model.explain()
-    "lime": LIME,            # post-hoc: linear model over random superpixel subsets (forward passes only)
-    "rde": RDE,              # post-hoc: sparse mask over a dictionary (pixel, starlet, learnlet, shearlet)
-    "shap": KernelSHAP,      # post-hoc: KernelSHAP, Shapley values of the same superpixels as lime
+    "gradcam": GradCAM,                           # post-hoc: model.cam_layer activations x gradients
+    "integrated_gradients": IntegratedGradients,  # post-hoc: IG on pixels
+    "lime": LIME,                                 # post-hoc: linear model over random superpixel subsets (forward passes only)
+    "rde": RDE,                                   # post-hoc: sparse mask over a dictionary (pixel, starlet, learnlet, learnlet_random, shearlet)
+    "shap": KernelSHAP,                           # post-hoc: KernelSHAP, Shapley values of the same superpixels as lime
+    "smoothgrad": SmoothGrad,                     # post-hoc: SmoothGrad on pixels
+    "wam": WAM,                                   # post-hoc: WAM (Kasmi et al., 2025) as in its code: Haar gradients, SmoothGrad or IG
 }
 
 

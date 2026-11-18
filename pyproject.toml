@@ -6,17 +6,17 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "captum>=0.9.0",
-    "kaggle>=2.2.4",
     "kagglehub>=1.0.2",
     "matplotlib>=3.11.2",
     "openslide-bin>=4.0.1.2",
     "openslide-python>=1.4.7",
     "pandas>=3.0.6",
+    "ptwt>=1.0.1",
     "pyshearlab",
     "pyyaml>=6.0.3",
     "scikit-image>=0.26.0",
     "scikit-learn>=1.9.1",
-    "timm>=1.0.30",
+    "timm>=1.0.31",
     "torch>=2.14.1",
     "torchvision>=0.29.1",
 ]

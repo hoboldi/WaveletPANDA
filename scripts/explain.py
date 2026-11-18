@@ -1,18 +1,22 @@
-"""Explain a trained model on test tiles and save a figure.
+"""Explain a trained model on test tiles and save a figure per explainer.
 
-uv run python scripts/explain.py experiments/<run> [n_per_class] [explainer] [key=value ...]
+uv run python scripts/explain.py experiments/<run> [key ...] [n=3] [key.option=value ...]
 
-Reads the run's config.yaml and model.pt, picks `n_per_class` random tiles of
-every class from the test fold (0), explains the class the model predicts (as
-ShearletX does) with `explainer` (default: the config's) and saves
-experiments/<name>/explanations_<label>.png plus the maps as .pt. For RDE it also
-prints the kept fraction and the predicted class's probability on the tile and on
-the obfuscated tile (masked + noise); a good mask keeps the second close to the first. `key=value` pairs are passed to the explainer, e.g.
-`rde representation=starlet`; the label joins the name and the values (a path
-counts as its folder name), e.g. explanations_rde_starlet.png.
-The model is built without downloading weights; model.pt holds all of them.
+Reads the run's config.yaml and model.pt and runs every explainer of the config's
+`explainers:` section (or only the keys given), e.g. `explain.py experiments/cnn_grid512
+gradcam shearletx`. `n` random tiles of every class in SHOWN are drawn from the test fold (0);
+the same tiles for every explainer and every model of a grid. The class the model predicts
+is explained (as ShearletX does). `key.option=value` overrides one explainer's setting, e.g.
+`rde_pixel.steps=2`.
+
+Saves experiments/<run>/explanations_<key>.png (tile, mask, heatmap, and RDE's explanation
+image) and explanations_<key>.pt (tiles, labels, predictions, heatmaps, settings; read by
+scripts/evaluate.py). For RDE it also prints the kept fraction and the predicted class's
+probability on the tile and on the obfuscated tile (masked + noise); a good mask keeps the
+second close to the first.
 """
 import sys
+import time
 from pathlib import Path
 
 import torch
@@ -21,38 +25,30 @@ import yaml
 from src.data import build_dataset
 from src.data.tiles import LABELS
 from src.explainers import build_explainer
-from src.models import build_model
+from src.models import load_model
 from src.visualization.heatmaps import save_explanations
+from src.visualization.plots import CLASS_NAMES
 
-CLASS_NAMES = ["benign", "G3", "G4", "G5"]
+SHOWN = [1, 2, 3]  # classes to explain tiles of: G3, G4, G5 (benign left out)
 
-if __name__ == "__main__":
-    run = Path(sys.argv[1])
-    n_per_class = int(sys.argv[2]) if len(sys.argv) > 2 else 2
-    cfg = yaml.safe_load((run / "config.yaml").read_text())
-    explainer_cfg = cfg["explainer"]
-    if len(sys.argv) > 3:
-        explainer_cfg = {"name": sys.argv[3], **{k: yaml.safe_load(v) for k, v in (a.split("=", 1) for a in sys.argv[4:])}}
-    label = "_".join([explainer_cfg["name"]] + [Path(v).parent.name if "/" in str(v) else str(v)
-                                                for k, v in explainer_cfg.items() if k != "name"])
-    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
 
-    model = build_model(**{**cfg["model"], "pretrained": False})
-    model.load_state_dict(torch.load(run / "model.pt", map_location="cpu"))
-    model = model.eval().to(device)
-    explainer = build_explainer(model=model, **explainer_cfg)
-
-    test_set = build_dataset(**{**cfg["data"], "folds": [0]})
+def pick_tiles(test_set, n_per_class: int) -> list[int]:
+    """n random test tiles per class in SHOWN; draws for every class, so the tiles of a class don't
+    depend on which classes are shown."""
     labels = torch.tensor(test_set.cells.label.map(LABELS).values)
     generator = torch.Generator().manual_seed(0)
-    picks = [i for c in range(len(CLASS_NAMES))
-             for i in torch.nonzero(labels == c).flatten()[torch.randperm(int((labels == c).sum()), generator=generator)[:n_per_class]].tolist()]
+    draws = [torch.nonzero(labels == c).flatten()[torch.randperm(int((labels == c).sum()), generator=generator)[:n_per_class]].tolist()
+             for c in range(len(CLASS_NAMES))]
+    return [i for c in SHOWN for i in draws[c]]
 
-    images, true_classes, masks = map(torch.stack, zip(*[(x, torch.tensor(y), m) for x, y, m in (test_set[i] for i in picks)]))
+
+def explain(run: Path, key: str, settings: dict, model, images, true_classes, masks, picks, device):
     x = images.to(device)
     with torch.no_grad():
         probabilities = model(x).softmax(1).cpu()
     predictions = probabilities.argmax(1)
+    explainer = build_explainer(model=model, **settings)
+    start = time.time()
     heatmaps = explainer.explain(x, predictions.to(device)).detach().cpu()
     explanations = getattr(explainer, "images", None)
     explanations = None if explanations is None else explanations.cpu()
@@ -63,12 +59,35 @@ if __name__ == "__main__":
     if p_obfuscated is not None:
         p_obfuscated = p_obfuscated.cpu()
         titles = [f"{t}\np {a:.2f} -> {b:.2f} (masked + noise)" for t, a, b in zip(titles, p_tile, p_obfuscated)]
-        print(f"kept {heatmaps.mean():.3f}, p(tile) {p_tile.mean():.2f}, p(masked + noise) {p_obfuscated.mean():.2f}, "
-              f"mean |difference| {(p_tile - p_obfuscated).abs().mean():.2f}")
-    path = run / f"explanations_{label}.png"
+        print(f"{key}: kept {heatmaps.mean():.3f}, p(tile) {p_tile.mean():.2f}, p(masked + noise) "
+              f"{p_obfuscated.mean():.2f}, mean |difference| {(p_tile - p_obfuscated).abs().mean():.2f}")
+    path = run / f"explanations_{key}.png"
     save_explanations(images, masks, heatmaps, titles, path, explanations)
     scales = getattr(explainer, "scales", None)
     torch.save(dict(tiles=picks, labels=true_classes, predictions=predictions, p_tile=p_tile, p_obfuscated=p_obfuscated,
                     heatmaps=heatmaps, explanations=explanations, scales=None if scales is None else scales.cpu(),
-                    explainer=explainer_cfg), path.with_suffix(".pt"))
-    print(f"saved {path}")
+                    explainer=settings), path.with_suffix(".pt"))
+    print(f"{key}: saved {path} ({time.time() - start:.0f} s)", flush=True)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    run = Path(sys.argv[1])
+    args = sys.argv[2:]
+    options = {k: yaml.safe_load(v) for k, v in (a.split("=", 1) for a in args if "=" in a)}
+    cfg = yaml.safe_load((run / "config.yaml").read_text())
+    explainers = cfg["explainers"]
+    keys = [a for a in args if "=" not in a] or list(explainers)
+    unknown = [k for k in keys if k not in explainers]
+    if unknown:
+        sys.exit(f"unknown explainers {unknown}; the config has {list(explainers)}")
+    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+
+    model = load_model(run, device)
+    test_set = build_dataset(**{**cfg["data"], "folds": [0]})
+    picks = pick_tiles(test_set, int(options.pop("n", 3)))
+    images, true_classes, masks = map(torch.stack, zip(*[(x, torch.tensor(y), m) for x, y, m in (test_set[i] for i in picks)]))
+    for key in keys:
+        settings = {**explainers[key], **{k.split(".", 1)[1]: v for k, v in options.items() if k.startswith(f"{key}.")}}
+        explain(run, key, settings, model, images, true_classes, masks, picks, device)

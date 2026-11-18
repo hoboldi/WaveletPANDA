@@ -1,0 +1,57 @@
+# ResNet-50, Lunit MoCo v2 weights (src/models/), frozen: only the linear head is trained.
+# grid512 tiles (256 px at 0.97 µm/px), benign / G3 / G4 / G5.
+name: cnn_grid512
+data:
+  name: tiles
+  grid: data/tiles/grid512.csv
+  mpp: 0.97
+  folds: [2, 3, 4]                # fold 0 = test, fold 1 = validation
+model:
+  name: resnet50
+  num_classes: 4
+  freeze: true                    # train only the linear head
+train:
+  epochs: 30                      # cap; early stopping ends the run
+  patience: 4                     # early stopping: epochs without a better val balanced accuracy
+  lr_patience: 1                  # ReduceLROnPlateau: lr x 0.1 after 2 epochs without a better one
+  lr_metric: loss                 # ... a lower val loss (smoother than balanced accuracy, which still picks model.pt)
+  batch_size: 64
+  lr: 1.0e-2                      # head-only sweep, grid512, 3 epochs on 20k tiles: 1e-2 0.726, 1e-3 0.675, 1e-4 0.586 val bal. acc. (2026-11-16)
+  weight_decay: 1.0e-4            # guessed, not tuned
+  num_workers: 8
+  val_folds: [1]
+  val_samples: 8000               # 2000 per class (all of a class if fewer)
+explainers:                       # scripts/explain.py; settings not given are the explainers' defaults
+  gradcam:
+    name: gradcam
+  smoothgrad:                     # noise 0.10, 200 samples
+    name: smoothgrad
+  ig:                             # white baseline, 64 steps
+    name: integrated_gradients
+  rde_pixel:                      # plain RDE (l1 defaults per representation: src/explainers/rde.py L1)
+    name: rde
+    representation: pixel
+  rde_starlet:                    # starlet, learnlet: n_scales 6 from the tile size (detail dilations 1-16)
+    name: rde
+    representation: starlet
+  shearletx:
+    name: rde
+    representation: shearlet
+  rde_learnlet:                   # Learnlet fine-tuned on PANDA (scripts/train_dictionary.py)
+    name: rde
+    representation: learnlet
+    noise_bs: 4                   # 4 noise fills per step (other RDE rungs 16): ~4x faster, same regions (grid256 test 2026-11-18)
+    checkpoint: experiments/dict_learnlet_panda/learnlet.pt
+  rde_learnlet_random:            # control: the Learnlet's architecture, untrained filters
+    name: rde
+    representation: learnlet_random
+    noise_bs: 4                   # 4 noise fills per step (other RDE rungs 16): ~4x faster, same regions (grid256 test 2026-11-18)
+  wam:                            # Haar WAM, SmoothGrad variant; levels by tile size, noise and samples as smoothgrad
+    name: wam
+    J: 6
+    stdev_spread: 0.1
+    n_samples: 200
+  lime:
+    name: lime
+  shap:
+    name: shap

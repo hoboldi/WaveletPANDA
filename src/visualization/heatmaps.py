@@ -14,7 +14,7 @@ def save_explanations(images: Tensor, masks: Tensor, heatmaps: Tensor, titles: l
     """One column per tile: the tile, its mask overlay and its heatmap overlay.
 
     images [N, 3, H, W] in [0, 1], masks [N, H, W] (0-5), heatmaps [N, H, W];
-    each heatmap is scaled to its own 99th percentile, so negative values (LIME/SHAP:
+    each heatmap is scaled to its own 98th percentile, so negative values (LIME/SHAP:
     evidence against the class) show as 0. `explanations` [N, 3, H, W]
     (e.g. RDE's kept coefficients on the mean fill) adds a fourth row.
     """
@@ -24,7 +24,7 @@ def save_explanations(images: Tensor, masks: Tensor, heatmaps: Tensor, titles: l
     for i in range(n):
         image, mask = images[i].permute(1, 2, 0).numpy().clip(0, 1), masks[i].numpy()
         heat = heatmaps[i].numpy()
-        heat = np.clip(heat / max(np.percentile(heat, 99), 1e-12), 0, 1)  # a negative percentile would flip the sign
+        heat = np.clip(heat / max(np.percentile(heat, 98), 1e-12), 0, 1)  # a negative percentile would flip the sign
         tinted = np.where((mask >= 2)[..., None], 0.6 * image + 0.4 * MASK_COLOURS[mask], image).clip(0, 1)
         axes[0, i].imshow(image)
         axes[0, i].set_title(titles[i], fontsize=8)

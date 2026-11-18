@@ -1,0 +1,58 @@
+# ViT-S/16, Lunit DINO weights (src/models/), frozen: only the linear head is trained.
+# grid1024 tiles (512 px at 0.97 µm/px), benign / G3 / G4 / G5.
+name: vit_grid1024
+data:
+  name: tiles
+  grid: data/tiles/grid1024.csv
+  mpp: 0.97
+  folds: [2, 3, 4]                # fold 0 = test, fold 1 = validation
+model:
+  name: vit_s16
+  num_classes: 4
+  freeze: true                    # train only the linear head
+train:
+  epochs: 30                      # cap; early stopping ends the run
+  patience: 4                     # early stopping: epochs without a better val balanced accuracy
+  lr_patience: 1                  # ReduceLROnPlateau: lr x 0.1 after 2 epochs without a better one
+  batch_size: 32
+  lr: 1.0e-3                      # placeholder for a linear head; to be set by an LR range test
+  weight_decay: 1.0e-4            # placeholder
+  num_workers: 8
+  val_folds: [1]
+  val_samples: 8000               # 2000 per class (all of a class if fewer)
+explainers:                       # scripts/explain.py; settings not given are the explainers' defaults
+  gradcam:
+    name: gradcam
+  smoothgrad:                     # noise 0.10, 200 samples
+    name: smoothgrad
+  ig:                             # white baseline, 64 steps
+    name: integrated_gradients
+  rde_pixel:                      # plain RDE (l1 defaults per representation: src/explainers/rde.py L1)
+    name: rde
+    representation: pixel
+  rde_starlet:                    # starlet, learnlet: n_scales 7 from the tile size (detail dilations 1-32)
+    name: rde
+    representation: starlet
+  shearletx:
+    name: rde
+    representation: shearlet
+  rde_learnlet:                   # Learnlet fine-tuned on PANDA (scripts/train_dictionary.py)
+    name: rde
+    representation: learnlet
+    noise_bs: 4                   # 4 noise fills per step (other RDE rungs 16): ~4x faster, same regions (grid256 test 2026-11-18)
+    checkpoint: experiments/dict_learnlet_panda/learnlet.pt
+    noise_chunk: 1                # chunk 4 is out of memory on 512 px tiles
+  rde_learnlet_random:            # control: the Learnlet's architecture, untrained filters
+    name: rde
+    representation: learnlet_random
+    noise_bs: 4                   # 4 noise fills per step (other RDE rungs 16): ~4x faster, same regions (grid256 test 2026-11-18)
+    noise_chunk: 1                # chunk 4 is out of memory on 512 px tiles
+  wam:                            # Haar WAM, SmoothGrad variant; levels by tile size, noise and samples as smoothgrad
+    name: wam
+    J: 7
+    stdev_spread: 0.1
+    n_samples: 200
+  lime:
+    name: lime
+  shap:
+    name: shap

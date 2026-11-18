@@ -11,11 +11,13 @@ class GradCAM(Explainer):
     Weights each channel of the model's `cam_layer` output by the spatial mean of the
     target logit's (pre-softmax) gradient, sums over channels and keeps the positive
     part. Works on every Classifier: `to_grid` turns the layer's output into a map
-    [B, C, h, w] (ViT: patch tokens) and `to_pixels` puts the h x w map back onto the
+    [B, C, h, w] and `to_pixels` puts the h x w map back onto the
     input, so its resolution is one grid cell (README, Models). Needs the model in eval mode.
     """
 
     def explain(self, x: Tensor, target: Tensor) -> Tensor:
+        if len(x) > 1:  # one tile per backward pass, to bound memory on 1024 px tiles
+            return torch.cat([self.explain(x[i:i + 1], target[i:i + 1]) for i in range(len(x))])
         size = x.shape[-2:]
         outputs = []
         hook = self.model.cam_layer.register_forward_hook(lambda module, inputs, output: outputs.append(output))
